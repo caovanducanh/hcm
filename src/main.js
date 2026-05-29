@@ -70,6 +70,14 @@ document.querySelector('#app').innerHTML = `
         <p>Nhà nước phải phục vụ nhân dân, lấy nhân dân làm gốc và mọi quyền lực đều thuộc về nhân dân.</p>
         <cite>— Hồ Chí Minh</cite>
       </blockquote>
+
+      <div class="img-gallery reveal" aria-label="Hình ảnh tư liệu">
+        <div class="ig-hd">
+          <h3>Hình ảnh tư liệu</h3>
+          <p class="ig-sub">Bấm vào ảnh để xem rõ hơn</p>
+        </div>
+        <div class="ig-grid" id="ig-grid"></div>
+      </div>
     </div>
   </section>
 
@@ -355,7 +363,115 @@ document.querySelector('#app').innerHTML = `
       <button id="chatbot-send">➤</button>
     </div>
   </div>
+
+  <!-- LIGHTBOX (GALLERY) -->
+  <div id="lightbox" class="lightbox hidden" aria-hidden="true">
+    <div class="lb-backdrop" data-lb-close></div>
+    <div class="lb-panel" role="dialog" aria-modal="true" aria-label="Xem ảnh">
+      <button class="lb-close" type="button" aria-label="Đóng" data-lb-close>✕</button>
+      <button class="lb-nav lb-prev" type="button" aria-label="Ảnh trước">‹</button>
+      <figure class="lb-fig">
+        <img id="lb-img" class="lb-img" alt="" />
+        <figcaption id="lb-cap" class="lb-cap"></figcaption>
+      </figure>
+      <button class="lb-nav lb-next" type="button" aria-label="Ảnh sau">›</button>
+    </div>
+  </div>
 `
+
+// ===================== GALLERY (3 ẢNH) =====================
+const galleryItems = [
+  {
+    src: '/hcm-1.jpg',
+    alt: 'Ảnh tư liệu 1',
+    caption: 'Ảnh tư liệu 1'
+  },
+  {
+    src: '/hcm-2.jpg',
+    alt: 'Ảnh tư liệu 2',
+    caption: 'Ảnh tư liệu 2'
+  },
+  {
+    src: '/hcm-3.jpg',
+    alt: 'Ảnh tư liệu 3',
+    caption: 'Ảnh tư liệu 3'
+  }
+]
+
+const igGrid = document.getElementById('ig-grid')
+const lightbox = document.getElementById('lightbox')
+const lbImg = document.getElementById('lb-img')
+const lbCap = document.getElementById('lb-cap')
+const lbPrev = lightbox.querySelector('.lb-prev')
+const lbNext = lightbox.querySelector('.lb-next')
+
+let lbIndex = 0
+let lastFocusEl = null
+
+function renderGallery() {
+  if (!igGrid) return
+  igGrid.innerHTML = galleryItems
+    .map(
+      (it, idx) => `
+        <button class="ig-item" type="button" data-idx="${idx}" aria-label="Mở ${it.caption}">
+          <img class="ig-img" src="${it.src}" alt="${it.alt}" loading="lazy" />
+          <span class="ig-cap">${it.caption}</span>
+        </button>
+      `
+    )
+    .join('')
+}
+
+function setLightbox(index) {
+  const safeIndex = (index + galleryItems.length) % galleryItems.length
+  lbIndex = safeIndex
+  const it = galleryItems[safeIndex]
+  lbImg.src = it.src
+  lbImg.alt = it.alt
+  lbCap.textContent = it.caption
+}
+
+function openLightbox(index, focusReturnEl) {
+  if (!lightbox) return
+  lastFocusEl = focusReturnEl || document.activeElement
+  setLightbox(index)
+  lightbox.classList.remove('hidden')
+  lightbox.setAttribute('aria-hidden', 'false')
+  document.body.classList.add('no-scroll')
+  lbPrev?.focus()
+}
+
+function closeLightbox() {
+  if (!lightbox) return
+  lightbox.classList.add('hidden')
+  lightbox.setAttribute('aria-hidden', 'true')
+  document.body.classList.remove('no-scroll')
+  if (lastFocusEl && typeof lastFocusEl.focus === 'function') lastFocusEl.focus()
+}
+
+renderGallery()
+
+igGrid?.addEventListener('click', (e) => {
+  const btn = e.target?.closest?.('.ig-item')
+  if (!btn) return
+  const idx = Number(btn.dataset.idx)
+  if (!Number.isFinite(idx)) return
+  openLightbox(idx, btn)
+})
+
+lightbox?.addEventListener('click', (e) => {
+  if (e.target?.closest?.('[data-lb-close]')) closeLightbox()
+})
+
+lbPrev?.addEventListener('click', () => setLightbox(lbIndex - 1))
+lbNext?.addEventListener('click', () => setLightbox(lbIndex + 1))
+
+window.addEventListener('keydown', (e) => {
+  if (!lightbox || lightbox.classList.contains('hidden')) return
+  if (e.key === 'Escape') closeLightbox()
+  if (e.key === 'ArrowLeft') setLightbox(lbIndex - 1)
+  if (e.key === 'ArrowRight') setLightbox(lbIndex + 1)
+})
 
 // ===================== LOADER =====================
 window.addEventListener('load', () => {
@@ -503,6 +619,38 @@ chatClose.addEventListener('click', () => {
   chatToggle.style.display = 'flex'
 })
 
+function typewriterText(el, text) {
+  const units = Array.from(text || '')
+  const total = units.length
+  if (!total) {
+    el.textContent = ''
+    return Promise.resolve()
+  }
+
+  // Tune speed so long answers don't take forever
+  const charsPerTick = total > 1600 ? 6 : total > 900 ? 5 : total > 450 ? 4 : total > 220 ? 3 : 2
+  const delayMs = total > 1600 ? 10 : total > 900 ? 12 : 14
+
+  el.textContent = ''
+  let i = 0
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      if (!el.isConnected) {
+        clearInterval(timer)
+        resolve()
+        return
+      }
+      el.textContent += units.slice(i, i + charsPerTick).join('')
+      i += charsPerTick
+      chatMessages.scrollTop = chatMessages.scrollHeight
+      if (i >= total) {
+        clearInterval(timer)
+        resolve()
+      }
+    }, delayMs)
+  })
+}
+
 async function sendMessage() {
   const text = chatInput.value.trim()
   if (!text) return
@@ -543,8 +691,8 @@ async function sendMessage() {
     chatHistory.push({ role: 'assistant', content: reply })
     const aiEl = document.createElement('div')
     aiEl.className = 'message ai-msg'
-    aiEl.textContent = reply
     chatMessages.appendChild(aiEl)
+    await typewriterText(aiEl, reply)
   } catch (err) {
     if (chatMessages.contains(loadEl)) chatMessages.removeChild(loadEl)
     const errEl = document.createElement('div')
